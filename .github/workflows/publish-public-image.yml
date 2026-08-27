@@ -1,0 +1,50 @@
+name: Publish public overlay image
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: GitHub Release tag that holds the docker save tarball
+        required: true
+        default: overlay-0.0.16-esmx.1-sup582
+      image_tag:
+        description: GHCR tag to push
+        required: true
+        default: 0.0.16-esmx.1-sup582
+      source_image:
+        description: Local image name after docker load
+        required: true
+        default: prisma-cms:0.0.16-esmx.1-sup582
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release tarball
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download "${{ inputs.release_tag }}" \
+            --repo "${{ github.repository }}" \
+            --pattern "*.tar.gz"
+          ls -lh ./*.tar.gz
+
+      - name: Load, tag, and push public GHCR image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker load -i ./*.tar.gz
+          SRC="${{ inputs.source_image }}"
+          DEST="ghcr.io/davidsuperwave/gba-overlay-image:${{ inputs.image_tag }}"
+          echo "source=$SRC dest=$DEST"
+          docker image inspect "$SRC" >/dev/null
+          docker tag "$SRC" "$DEST"
+          docker push "$DEST"
+          docker inspect --format='{{index .RepoDigests 0}}' "$DEST"
